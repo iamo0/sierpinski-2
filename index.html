@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Игра хаоса</title>
+  <style>
+    html,
+    body {
+      height: 100vh;
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      overflow: hidden;
+    }
+
+    #container {
+      align-items: center;
+      display: flex;
+      flex-direction: column;
+      gap: 2em;
+      height: 100vh;
+      justify-content: center;
+      width: 100vw;
+    }
+  </style>
+</head>
+
+<body id="container">
+
+  <canvas id="canvas" width="400" height="400"></canvas>
+
+  <script id="math">
+    function rotate(x, y, cx, cy, angle) {
+      const radius = Math.sqrt(
+        Math.pow(x - cx, 2) + Math.pow(y - cy, 2)
+      );
+
+      const currentAngle = Math.atan2(y - cy, x - cx);
+
+      const angleRadians = angle * (Math.PI / 180);
+      const newAngle = currentAngle + angleRadians;
+
+      const newX = cx + radius * Math.cos(newAngle);
+      const newY = cy + radius * Math.sin(newAngle);
+
+      return [newX, newY];
+    }
+
+    function getPolygon(width, height, vertices) {
+      const result = [
+        [width / 2, 0],
+      ];
+
+      while (result.length < vertices) {
+        result.push(
+          rotate(result.slice(-1)[0][0], result.slice(-1)[0][1], width / 2, height / 2, 360 / vertices)
+        );
+      }
+
+      return result;
+    }
+
+    function connectPoints(points, ctx, strokeStyle = "black") {
+      const pointsLeft = [...points];
+
+      ctx.save(); {
+        ctx.beginPath(); {
+          ctx.moveTo(...pointsLeft.shift());
+
+          let nextPoint;
+          while ((nextPoint = pointsLeft.shift())) {
+            ctx.lineTo(...nextPoint);
+          }
+        }
+        ctx.closePath();
+
+        ctx.strokeStyle = strokeStyle;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawPointPixels(buffer, cx, cy, size = 1, color = [0, 0, 0, 1]) {
+      const { width, height, data } = buffer;
+      const r = size / 2;
+      const r2 = r * r;
+      const [cr, cg, cb, ca] = color;
+
+      for (let y = Math.max(0, Math.floor(cy - r)); y < Math.min(height, Math.ceil(cy + r)); y++) {
+        for (let x = Math.max(0, Math.floor(cx - r)); x < Math.min(width, Math.ceil(cx + r)); x++) {
+          const dx = x - cx + 0.5;
+          const dy = y - cy + 0.5;
+          if (dx * dx + dy * dy <= r2) {
+            const i = (y * width + x) * 4;
+            data[i] = cr;
+            data[i + 1] = cg;
+            data[i + 2] = cb;
+            data[i + 3] = ca;
+          }
+        }
+      }
+    }
+
+    function getRandom(min, max) {
+      return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+
+    function step(from, to, r) {
+      return [
+        from[0] + (to[0] - from[0]) * r,
+        from[1] + (to[1] - from[1]) * r,
+      ];
+    }
+  </script>
+
+  <script id="runner">
+    function initAndRun(frameRenderer, fps = 60) {
+      if (!Number.isFinite(fps) || fps <= 0) {
+        throw new RangeError(`fps must be a positive finite number, got ${fps}`);
+      }
+
+      const interval = 1000 / fps;
+      // rAF timestamps are often rounded to whole ms; without slack, 60fps on a
+      // 60Hz display degrades to 30fps because 16ms deltas fail `>= 16.667`.
+      const threshold = Math.max(interval - 1, 0);
+
+      let lastRendered = -Infinity; // first frame renders immediately
+      let rafID = null;
+      let stopped = false;
+
+      function run(now) {
+        if (stopped) return;
+
+        if (now - lastRendered >= threshold) {
+          lastRendered = lastRendered === -Infinity
+            ? now
+            : lastRendered + Math.max(1, Math.floor((now - lastRendered) / interval)) * interval;
+
+          frameRenderer(now);
+
+          if (stopped) return;
+        }
+
+        rafID = requestAnimationFrame(run);
+      }
+
+      rafID = requestAnimationFrame(run);
+
+      return function stop() {
+        stopped = true;
+        if (rafID !== null) {
+          cancelAnimationFrame(rafID);
+          rafID = null;
+        }
+      };
+    }
+  </script>
+
+  <script id="game">
+    let VERTICES = getRandom(3, 10);
+    let stop = () => { };
+
+    {
+      const canvas = document.getElementById("canvas");
+      const ctx = canvas.getContext("2d");
+
+      const Ratios = {
+        3: 0.5,
+        4: 2 / 3,
+        5: 0.618,
+        6: 0.667,
+        7: 0.692,
+        8: 0.707,
+        9: 0.742,
+        10: 0.764,
+      };
+
+      const size = [400, 400];
+
+      const renderedPoints = [];
+      let maxRenderedPoints = 300;
+
+      let lastPoint = [size[0] / 2, size[1] / 4];
+
+      const imageData = ctx.createImageData(size[0], size[1]);
+      const pixels = imageData.data;
+
+      let ratio = 0.1;
+      const start = Date.now();
+      const timeToCorrectRatio = 15000;
+      const MAX_POINTS_ON_CORRECT_RATIO = 1000;
+
+      stop = initAndRun(function () {
+        const polygon = getPolygon(size[0], size[1], VERTICES);
+        const now = Date.now();
+        const isRatioCorrect = now - start > timeToCorrectRatio;
+
+        if (isRatioCorrect && maxRenderedPoints !== MAX_POINTS_ON_CORRECT_RATIO) {
+          maxRenderedPoints = MAX_POINTS_ON_CORRECT_RATIO;
+        }
+
+        ratio = isRatioCorrect
+          ? Ratios[VERTICES]
+          : Ratios[VERTICES] * ((now - start) / timeToCorrectRatio);
+
+        const vertice = getRandom(1, VERTICES) - 1;
+        const newPoint = step(lastPoint, polygon[vertice], ratio);
+
+        while (renderedPoints.length >= maxRenderedPoints) {
+          renderedPoints.shift();
+        }
+
+        renderedPoints.push(newPoint);
+
+        pixels.fill(0);
+
+        for (let i = 0; i < renderedPoints.length; i++) {
+          const alpha = (i + 1) / renderedPoints.length;
+
+          const point = renderedPoints[i];
+          const x = Math.round(point[0]);
+          const y = Math.round(point[1]);
+
+          drawPointPixels(imageData, x, y, 2, [0, 0, 0, 255 * alpha])
+        }
+
+        ctx.putImageData(imageData, 0, 0);
+        connectPoints(polygon, ctx, "#efefef");
+
+        lastPoint = newPoint;
+      }, 60);
+    }
+  </script>
+
+
+  <style>
+    #vertices {
+      align-items: center;
+      background: #efefef;
+      border-radius: 5px;
+      display: flex;
+      flex-wrap: nowrap;
+      gap: 0.5em 0;
+      justify-content: center;
+    }
+
+    #vertices input[type=radio] {
+      display: none;
+    }
+
+    label {
+      border: solid 1px transparent;
+      box-sizing: border-box;
+      border-radius: 5px;
+      display: block;
+      font-size: 0;
+      padding: 0.3em 0.5em;
+    }
+
+    label::after {
+      content: "";
+      display: block;
+      padding: 0.5rem;
+      filter: invert(0);
+      transition: filter 0.3s ease-out;
+    }
+
+    input[type=radio]:checked+label {
+      background: #ccc;
+      box-shadow: 0 0 2px rgba(0, 0, 0, 0.3);
+      color: white;
+    }
+
+    input[type=radio]:checked+label::after {
+      filter: invert(1);
+    }
+
+    label[for="vertices-3"]::after {
+      content: url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2014.92820323027551%2C11.999999999999998%201.0717967697244921%2C12.000000000000004'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
+    }
+
+    label[for="vertices-4"]::after {
+      content: url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2016%2C8%208%2C16%200%2C8.000000000000002'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
+    }
+
+    label[for="vertices-5"]::after {
+      content: url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2015.60845213036123%2C5.52786404500042%2012.702282018339785%2C14.47213595499958%203.297717981660216%2C14.47213595499958%200.39154786963877175%2C5.527864045000422'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
+    }
+
+    label[for="vertices-6"]::after {
+      content: url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2014.928203230275509%2C4%2014.928203230275509%2C11.999999999999998%208.000000000000002%2C15.999999999999998%201.071796769724494%2C12.000000000000002%201.0717967697244895%2C4.000000000000005'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
+    }
+
+    label[for="vertices-7"]::after {
+      content: url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2014.25465185974424%2C3.012081585130132%2015.799423297454588%2C9.780167471650516%2011.471069912940463%2C15.207750943219352%204.528930087059536%2C15.207750943219352%200.20057670254541282%2C9.780167471650515%201.7453481402557625%2C3.012081585130134'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
+    }
+
+    label[for="vertices-8"]::after {
+      content: url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2013.65685424949238%2C2.3431457505076203%2016%2C8%2013.65685424949238%2C13.65685424949238%208%2C16%202.3431457505076203%2C13.65685424949238%208.881784197001252e-16%2C8.000000000000002%202.3431457505076194%2C2.343145750507621'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
+    }
+
+    label[for="vertices-9"]::after {
+      content: url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2013.142300877492314%2C1.871644455048176%2015.878462024097663%2C6.610814578664557%2014.928203230275507%2C11.999999999999998%2010.73616114660535%2C15.517540966287264%205.263838853394652%2C15.517540966287264%201.071796769724493%2C11.999999999999998%200.1215379759023385%2C6.610814578664557%202.8576991225076878%2C1.8716444550481786'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
+    }
+
+    label[for="vertices-10"]::after {
+      content: url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2012.702282018339785%2C1.5278640450004204%2015.60845213036123%2C5.52786404500042%2015.60845213036123%2C10.47213595499958%2012.702282018339785%2C14.47213595499958%208%2C16%203.297717981660216%2C14.47213595499958%200.39154786963877264%2C10.47213595499958%200.39154786963877264%2C5.527864045000422%203.297717981660213%2C1.527864045000424'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
+    }
+  </style>
+
+  <form id="vertices">
+    <input type="radio" id="vertices-3" name="vertices" value="3" /><label for="vertices-3"
+      title="Треугольник">Треугольник</label>
+    <input type="radio" id="vertices-4" name="vertices" value="4" /><label for="vertices-4"
+      title="Квадрат">Квадрат</label>
+    <input type="radio" id="vertices-5" name="vertices" value="5" /><label for="vertices-5"
+      title="Пятиугольник">Пятиугольник</label>
+    <input type="radio" id="vertices-6" name="vertices" value="6" /><label for="vertices-6"
+      title="Шестиугольник">Шестиугольник</label>
+    <input type="radio" id="vertices-7" name="vertices" value="7" /><label for="vertices-7"
+      title="Семиугольник">Семиугольник</label>
+    <input type="radio" id="vertices-8" name="vertices" value="8" /><label for="vertices-8"
+      title="Восьмиугольник">Восьмиугольник</label>
+    <input type="radio" id="vertices-9" name="vertices" value="9" /><label for="vertices-9"
+      title="Девятиугольнк">Девятиугольнк</label>
+    <input type="radio" id="vertices-10" name="vertices" value="10" /><label for="vertices-10"
+      title="Десятиугольник">Десятиугольник</label>
+  </form>
+
+  <script>
+    {
+      const form = document.getElementById("vertices");
+      const field = document.getElementById(`vertices-${VERTICES}`);
+      field.checked = true;
+
+      form.onchange = (evt) => {
+        VERTICES = parseInt(evt.target.value, 10);
+      }
+    }
+  </script>
+
+</body>
+
+</html>
