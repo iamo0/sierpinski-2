@@ -244,16 +244,19 @@
 
       const colorsGenerator = getNextColor();
 
-      const VerticesToRatios = {
-        3: 0.5,
-        4: 2 / 3,
-        5: 0.618,
-        6: 0.667,
-        7: 0.692,
-        8: 0.707,
-        9: 0.742,
-        10: 0.764,
+      const size = [400, 400];
+
+      const FractalParameters = {
+        3:  [getPolygon(size[0], size[1], 3), getPolygon(size[0], size[1], 3), 0.500],
+        4:  [getPolygon(size[0], size[1], 4), addMiddlePoints(getPolygon(size[0], size[1], 4)), 2/3],
+        5:  [getPolygon(size[0], size[1], 5), getPolygon(size[0], size[1], 5), 0.618],
+        6:  [getPolygon(size[0], size[1], 6), getPolygon(size[0], size[1], 6), 0.667],
+        7:  [getPolygon(size[0], size[1], 7), getPolygon(size[0], size[1], 7), 0.692],
+        8:  [getPolygon(size[0], size[1], 8), getPolygon(size[0], size[1], 8), 0.707],
+        9:  [getPolygon(size[0], size[1], 9), getPolygon(size[0], size[1], 9), 0.742],
+        10: [getPolygon(size[0], size[1], 10), getPolygon(size[0], size[1], 10), 0.764],
       };
+
       const timeToCorrectRatio = 5000;
       const maxPointsOnCorrectRatio = 1500;
 
@@ -261,8 +264,6 @@
       const scalePolygonDuration = 2000;
       const scalePolygonFactor = [1, 1];
       const scalePolygonStartOpacity = 1;
-
-      const size = [400, 400];
 
       let maxRenderedPoints = 300;
       let vertices;
@@ -313,7 +314,8 @@
         reset();
 
         stop = initAndRun(function () {
-          const polygon = getPolygon(size[0], size[1], vertices);
+          const [polygon, attractor] = FractalParameters[vertices];
+          let [,,ratio] = FractalParameters[vertices];
 
           const now = Date.now();
           const isRatioCorrect = now - start > timeToCorrectRatio;
@@ -322,12 +324,10 @@
             maxRenderedPoints = maxPointsOnCorrectRatio;
           }
 
-          ratio = isRatioCorrect
-            ? VerticesToRatios[vertices]
-            : VerticesToRatios[vertices] * ((now - start) / timeToCorrectRatio);
+          ratio *= isRatioCorrect ? 1 : (now - start) / timeToCorrectRatio;
 
-          const vertice = getRandom(1, polygon.length) - 1;
-          const newPoint = [...step(lastPoint, polygon[vertice], ratio), currentColor];
+          const attractorVertice = getRandom(1, attractor.length) - 1;
+          const newPoint = [...step(lastPoint, attractor[attractorVertice], ratio), currentColor];
 
           while (renderedPoints.length >= maxRenderedPoints) {
             renderedPoints.shift();
