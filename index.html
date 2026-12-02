@@ -360,16 +360,23 @@
             };
           }
 
-          Object.values(activeAnimations).forEach(function ({ started, polygon, color }) {
+          Object.values(activeAnimations).forEach(function (animation) {
+            const { started, polygon, color } = animation;
             const animationFactor = (Date.now() - started) / scalePolygonDuration;
             if (animationFactor >= 1) {
-              this.ended = true;
+              animation.isEnded = true;
               return;
             }
             const alpha = scalePolygonStartOpacity * (1 - animationFactor);
             const scaleFactor = scalePolygonFactor[0] + ((scalePolygonFactor[1] - scalePolygonFactor[0]) * animationFactor);
             connectPoints(scalePolygon(polygon, scaleFactor, [size[0] / 2, size[1] / 2]), ctx, `rgba(${[...color, alpha].join(`,`)}`);
           });
+
+          for (const [id, animation] of Object.entries(activeAnimations)) {
+            if (animation.isEnded && id !== animationID) {
+              delete activeAnimations[id];
+            }
+          }
 
           lastPoint = newPoint;
         }, 60);
