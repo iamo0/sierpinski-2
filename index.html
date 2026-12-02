@@ -90,6 +90,14 @@
       return result;
     }
 
+    function scalePolygon(polygon, factor, pivot) {
+      const [px, py] = pivot;
+      return polygon.map(([x, y]) => [
+        (x - px) * factor + px,
+        (y - py) * factor + py,
+      ]);
+    }
+
     function connectPoints(points, ctx, strokeStyle = "black") {
       const pointsLeft = [...points];
 
@@ -249,6 +257,11 @@
       const timeToCorrectRatio = 5000;
       const maxPointsOnCorrectRatio = 1500;
 
+      const scalePolygonStart = timeToCorrectRatio;
+      const scalePolygonDuration = 2000;
+      const scalePolygonFactor = [1, 1];
+      const scalePolygonStartOpacity = 1;
+
       const size = [400, 400];
 
       let maxRenderedPoints = 300;
@@ -258,7 +271,9 @@
       let currentColor;
 
       const renderedPoints = [];
+      const activeAnimations = {};
       let lastPoint;
+      let animationID;
 
       function reset() {
         ratio = 0.1;
@@ -266,6 +281,7 @@
       }
 
       setVertices = function (newVertices, cb = () => { }) {
+        animationID = Math.random().toString();
         vertices = clamp(newVertices, 3, 10);
         currentColor = colorsGenerator.next().value;
 
@@ -289,10 +305,13 @@
 
       startFn = function (cb = () => { }) {
         let initialParams = [];
+
         setVertices(getRandom(3, 10), function (...params) {
           initialParams = params;
         });
+
         reset();
+
         stop = initAndRun(function () {
           const polygon = getPolygon(size[0], size[1], vertices);
 
@@ -330,7 +349,27 @@
           }
 
           ctx.putImageData(imageData, 0, 0);
-          connectPoints(polygon, ctx, `rgba(${[...currentColor, isRatioCorrect ? 0.5 : 0.2].join(`,`)}`);
+          connectPoints(polygon, ctx, `rgba(${[...currentColor, 0.2].join(`,`)}`);
+
+          if (now - start >= scalePolygonStart && !(animationID in activeAnimations)) {
+            activeAnimations[animationID] = {
+              started: now,
+              polygon: [...polygon],
+              isEnded: false,
+              color: [...currentColor],
+            };
+          }
+
+          Object.values(activeAnimations).forEach(function ({ started, polygon, color }) {
+            const animationFactor = (Date.now() - started) / scalePolygonDuration;
+            if (animationFactor >= 1) {
+              this.ended = true;
+              return;
+            }
+            const alpha = scalePolygonStartOpacity * (1 - animationFactor);
+            const scaleFactor = scalePolygonFactor[0] + ((scalePolygonFactor[1] - scalePolygonFactor[0]) * animationFactor);
+            connectPoints(scalePolygon(polygon, scaleFactor, [size[0] / 2, size[1] / 2]), ctx, `rgba(${[...color, alpha].join(`,`)}`);
+          });
 
           lastPoint = newPoint;
         }, 60);
