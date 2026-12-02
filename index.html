@@ -6,8 +6,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Игра хаоса</title>
   <style>
+    :root {
+      --background-color: #FDF0ED;
+      --palette-1: #8A31B9;
+      --palette-2: #DA103F;
+      --palette-3: #1D8991;
+      --palette-4: #F77D26;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background-color: #1C1E26;
+      }
+    }
+
     html,
     body {
+      background: var(--background-color);
       height: 100vh;
       margin: 0;
       padding: 0;
@@ -126,6 +141,32 @@
         from[1] + (to[1] - from[1]) * r,
       ];
     }
+
+    function clamp(val, min, max) {
+      return Math.max(
+        Math.min(
+          max,
+          val,
+        ),
+        min,
+      );
+    }
+
+    function cssColorToRGBA(cssColor) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext('2d');
+
+      if (!CSS.supports('color', cssColor)) return null; // invalid → reject
+
+      ctx.clearRect(0, 0, 1, 1);          // start fully transparent
+      ctx.fillStyle = '#000';             // reset sentinel
+      ctx.fillStyle = cssColor;
+      ctx.fillRect(0, 0, 1, 1);
+
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      return [r, g, b, a];                // alpha already 0..255
+    }
   </script>
 
   <script id="runner">
@@ -172,15 +213,30 @@
   </script>
 
   <script id="game">
-    // TODO: Add middle sides for square
-    let VERTICES = getRandom(3, 10);
+    let startFn = () => { };
     let stop = () => { };
+    let setVertices = () => { };
+    let getVertices = () => { };
 
     {
-      const canvas = document.getElementById("canvas");
-      const ctx = canvas.getContext("2d");
+      function* getNextColor() {
+        const colors = [
+          cssColorToRGBA(getComputedStyle(document.documentElement).getPropertyValue('--palette-1').trim()),
+          cssColorToRGBA(getComputedStyle(document.documentElement).getPropertyValue('--palette-2').trim()),
+          cssColorToRGBA(getComputedStyle(document.documentElement).getPropertyValue('--palette-3').trim()),
+          cssColorToRGBA(getComputedStyle(document.documentElement).getPropertyValue('--palette-4').trim()),
+        ];
 
-      const Ratios = {
+        let i = -1;
+        while (true) {
+          i = i + 1 >= colors.length ? 0 : i + 1;
+          yield colors[i].slice(0, 3);
+        }
+      }
+
+      const colorsGenerator = getNextColor();
+
+      const VerticesToRatios = {
         3: 0.5,
         4: 2 / 3,
         5: 0.618,
@@ -190,62 +246,99 @@
         9: 0.742,
         10: 0.764,
       };
+      const timeToCorrectRatio = 5000;
+      const maxPointsOnCorrectRatio = 1500;
 
       const size = [400, 400];
 
-      const renderedPoints = [];
       let maxRenderedPoints = 300;
+      let vertices;
+      let ratio;
+      let start;
+      let currentColor;
 
-      let lastPoint = [size[0] / 2, size[1] / 4];
+      const renderedPoints = [];
+      let lastPoint;
 
+      function reset() {
+        ratio = 0.1;
+        start = Date.now();
+      }
+
+      setVertices = function (newVertices, cb = () => { }) {
+        vertices = clamp(newVertices, 3, 10);
+        currentColor = colorsGenerator.next().value;
+
+        if (lastPoint === undefined) {
+          lastPoint = [size[0] / 2, size[1] / 4, currentColor];
+        }
+
+        reset();
+
+        if (typeof cb === "function") {
+          cb(vertices, currentColor);
+        }
+      }
+
+      getVertices = () => vertices;
+
+      const canvas = document.getElementById("canvas");
+      const ctx = canvas.getContext("2d");
       const imageData = ctx.createImageData(size[0], size[1]);
       const pixels = imageData.data;
 
-      let ratio = 0.1;
-      const start = Date.now();
-      const timeToCorrectRatio = 15000;
-      const MAX_POINTS_ON_CORRECT_RATIO = 3000;
+      startFn = function (cb = () => { }) {
+        let initialParams = [];
+        setVertices(getRandom(3, 10), function (...params) {
+          initialParams = params;
+        });
+        reset();
+        stop = initAndRun(function () {
+          const polygon = getPolygon(size[0], size[1], vertices);
 
-      stop = initAndRun(function () {
-        const polygon = getPolygon(size[0], size[1], VERTICES);
+          const now = Date.now();
+          const isRatioCorrect = now - start > timeToCorrectRatio;
 
-        const now = Date.now();
-        const isRatioCorrect = now - start > timeToCorrectRatio;
+          if (isRatioCorrect && maxRenderedPoints !== maxPointsOnCorrectRatio) {
+            maxRenderedPoints = maxPointsOnCorrectRatio;
+          }
 
-        if (isRatioCorrect && maxRenderedPoints !== MAX_POINTS_ON_CORRECT_RATIO) {
-          maxRenderedPoints = MAX_POINTS_ON_CORRECT_RATIO;
+          ratio = isRatioCorrect
+            ? VerticesToRatios[vertices]
+            : VerticesToRatios[vertices] * ((now - start) / timeToCorrectRatio);
+
+          const vertice = getRandom(1, polygon.length) - 1;
+          const newPoint = [...step(lastPoint, polygon[vertice], ratio), currentColor];
+
+          while (renderedPoints.length >= maxRenderedPoints) {
+            renderedPoints.shift();
+          }
+
+          renderedPoints.push(newPoint);
+
+          pixels.fill(0);
+
+          for (let i = 0; i < renderedPoints.length; i++) {
+            const alpha = (i + 1) / renderedPoints.length;
+
+            const point = renderedPoints[i];
+            const x = Math.round(point[0]);
+            const y = Math.round(point[1]);
+            const color = [...point[2], 255 * alpha];
+
+            drawPointPixels(imageData, x, y, 2, color)
+          }
+
+          ctx.putImageData(imageData, 0, 0);
+          connectPoints(polygon, ctx, `rgba(${[...currentColor, isRatioCorrect ? 0.5 : 0.2].join(`,`)}`);
+
+          lastPoint = newPoint;
+        }, 60);
+
+        if (typeof cb === "function") {
+          cb(...initialParams);
         }
-
-        ratio = isRatioCorrect
-          ? Ratios[VERTICES]
-          : Ratios[VERTICES] * ((now - start) / timeToCorrectRatio);
-
-        const vertice = getRandom(1, polygon.length) - 1;
-        const newPoint = step(lastPoint, polygon[vertice], ratio);
-
-        while (renderedPoints.length >= maxRenderedPoints) {
-          renderedPoints.shift();
-        }
-
-        renderedPoints.push(newPoint);
-
-        pixels.fill(0);
-
-        for (let i = 0; i < renderedPoints.length; i++) {
-          const alpha = (i + 1) / renderedPoints.length;
-
-          const point = renderedPoints[i];
-          const x = Math.round(point[0]);
-          const y = Math.round(point[1]);
-
-          drawPointPixels(imageData, x, y, 2, [0, 0, 0, 255 * alpha])
-        }
-
-        ctx.putImageData(imageData, 0, 0);
-        connectPoints(polygon, ctx, "#efefef");
-
-        lastPoint = newPoint;
-      }, 60);
+      }
     }
   </script>
 
@@ -253,8 +346,7 @@
   <style>
     #vertices {
       align-items: center;
-      background: #efefef;
-      border-radius: 5px;
+      color: red;
       display: flex;
       flex-wrap: nowrap;
       gap: 0.5em 0;
@@ -276,52 +368,51 @@
 
     label::after {
       content: "";
+      background-color: currentColor;
       display: block;
       padding: 0.5rem;
-      filter: invert(0);
-      transition: filter 0.3s ease-out;
-    }
-
-    input[type=radio]:checked+label {
-      background: #ccc;
-      box-shadow: 0 0 2px rgba(0, 0, 0, 0.3);
-      color: white;
+      width: 16px;
+      height: 16px;
+      opacity: 0.3;
+      transform: scale(1) rotate(0);
+      transition: background-color, opacity, transform 0.3s ease-out;
     }
 
     input[type=radio]:checked+label::after {
-      filter: invert(1);
+      opacity: 1;
+      transform: scale(1.5) rotate(360deg);
     }
 
     label[for="vertices-3"]::after {
-      content: url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2014.92820323027551%2C11.999999999999998%201.0717967697244921%2C12.000000000000004'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
+      mask: no-repeat center url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2014.92820323027551%2C11.999999999999998%201.0717967697244921%2C12.000000000000004'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
     }
 
     label[for="vertices-4"]::after {
-      content: url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2016%2C8%208%2C16%200%2C8.000000000000002'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
+      mask: no-repeat center url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2016%2C8%208%2C16%200%2C8.000000000000002'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
     }
 
     label[for="vertices-5"]::after {
-      content: url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2015.60845213036123%2C5.52786404500042%2012.702282018339785%2C14.47213595499958%203.297717981660216%2C14.47213595499958%200.39154786963877175%2C5.527864045000422'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
+      mask: no-repeat center url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2015.60845213036123%2C5.52786404500042%2012.702282018339785%2C14.47213595499958%203.297717981660216%2C14.47213595499958%200.39154786963877175%2C5.527864045000422'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
     }
 
     label[for="vertices-6"]::after {
-      content: url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2014.928203230275509%2C4%2014.928203230275509%2C11.999999999999998%208.000000000000002%2C15.999999999999998%201.071796769724494%2C12.000000000000002%201.0717967697244895%2C4.000000000000005'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
+      mask: no-repeat center url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2014.928203230275509%2C4%2014.928203230275509%2C11.999999999999998%208.000000000000002%2C15.999999999999998%201.071796769724494%2C12.000000000000002%201.0717967697244895%2C4.000000000000005'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
     }
 
     label[for="vertices-7"]::after {
-      content: url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2014.25465185974424%2C3.012081585130132%2015.799423297454588%2C9.780167471650516%2011.471069912940463%2C15.207750943219352%204.528930087059536%2C15.207750943219352%200.20057670254541282%2C9.780167471650515%201.7453481402557625%2C3.012081585130134'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
+      mask: no-repeat center url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2014.25465185974424%2C3.012081585130132%2015.799423297454588%2C9.780167471650516%2011.471069912940463%2C15.207750943219352%204.528930087059536%2C15.207750943219352%200.20057670254541282%2C9.780167471650515%201.7453481402557625%2C3.012081585130134'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
     }
 
     label[for="vertices-8"]::after {
-      content: url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2013.65685424949238%2C2.3431457505076203%2016%2C8%2013.65685424949238%2C13.65685424949238%208%2C16%202.3431457505076203%2C13.65685424949238%208.881784197001252e-16%2C8.000000000000002%202.3431457505076194%2C2.343145750507621'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
+      mask: no-repeat center url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2013.65685424949238%2C2.3431457505076203%2016%2C8%2013.65685424949238%2C13.65685424949238%208%2C16%202.3431457505076203%2C13.65685424949238%208.881784197001252e-16%2C8.000000000000002%202.3431457505076194%2C2.343145750507621'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
     }
 
     label[for="vertices-9"]::after {
-      content: url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2013.142300877492314%2C1.871644455048176%2015.878462024097663%2C6.610814578664557%2014.928203230275507%2C11.999999999999998%2010.73616114660535%2C15.517540966287264%205.263838853394652%2C15.517540966287264%201.071796769724493%2C11.999999999999998%200.1215379759023385%2C6.610814578664557%202.8576991225076878%2C1.8716444550481786'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
+      mask: no-repeat center url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2013.142300877492314%2C1.871644455048176%2015.878462024097663%2C6.610814578664557%2014.928203230275507%2C11.999999999999998%2010.73616114660535%2C15.517540966287264%205.263838853394652%2C15.517540966287264%201.071796769724493%2C11.999999999999998%200.1215379759023385%2C6.610814578664557%202.8576991225076878%2C1.8716444550481786'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
     }
 
     label[for="vertices-10"]::after {
-      content: url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2012.702282018339785%2C1.5278640450004204%2015.60845213036123%2C5.52786404500042%2015.60845213036123%2C10.47213595499958%2012.702282018339785%2C14.47213595499958%208%2C16%203.297717981660216%2C14.47213595499958%200.39154786963877264%2C10.47213595499958%200.39154786963877264%2C5.527864045000422%203.297717981660213%2C1.527864045000424'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
+      mask: no-repeat center url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2012.702282018339785%2C1.5278640450004204%2015.60845213036123%2C5.52786404500042%2015.60845213036123%2C10.47213595499958%2012.702282018339785%2C14.47213595499958%208%2C16%203.297717981660216%2C14.47213595499958%200.39154786963877264%2C10.47213595499958%200.39154786963877264%2C5.527864045000422%203.297717981660213%2C1.527864045000424'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
     }
   </style>
 
@@ -347,12 +438,18 @@
   <script>
     {
       const form = document.getElementById("vertices");
-      const field = document.getElementById(`vertices-${VERTICES}`);
-      field.checked = true;
 
       form.onchange = (evt) => {
-        VERTICES = parseInt(evt.target.value, 10);
+        setVertices(parseInt(evt.target.value, 10), function (_, newColor) {
+          form.style.color = `rgb(${newColor.join(", ")})`;
+        });
       }
+
+      startFn(function (vertices, color) {
+        const field = document.getElementById(`vertices-${vertices}`);
+        field.checked = true;
+        form.style.color = `rgb(${color.join(", ")})`;
+      });
     }
   </script>
 
