@@ -203,13 +203,11 @@
 
       let ratio = 0.1;
       const start = Date.now();
-      const timeToCorrectRatio = 0;
+      const timeToCorrectRatio = 15000;
       const MAX_POINTS_ON_CORRECT_RATIO = 3000;
 
       stop = initAndRun(function () {
-        const polygon = VERTICES === 4
-          ? addMiddlePoints(getPolygon(size[0], size[1], 4))
-          : getPolygon(size[0], size[1], VERTICES);
+        const polygon = getPolygon(size[0], size[1], VERTICES);
 
         const now = Date.now();
         const isRatioCorrect = now - start > timeToCorrectRatio;
