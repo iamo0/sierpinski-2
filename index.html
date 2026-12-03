@@ -248,7 +248,9 @@
 
       const FractalParameters = {
         3:  [getPolygon(size[0], size[1], 3), getPolygon(size[0], size[1], 3), 0.500],
-        4:  [getPolygon(size[0], size[1], 4), addMiddlePoints(getPolygon(size[0], size[1], 4)), 2/3],
+        40: [getPolygon(size[0], size[1], 4), getPolygon(size[0], size[1], 4), 2/3],
+        41: [getPolygon(size[0], size[1], 4), addMiddlePoints(getPolygon(size[0], size[1], 4)), 2/3],
+        42: [getPolygon(size[0], size[1], 4), [...getPolygon(size[0], size[1], 4), [size[0] / 2, size[1] / 2]], 2/3],
         5:  [getPolygon(size[0], size[1], 5), getPolygon(size[0], size[1], 5), 0.618],
         6:  [getPolygon(size[0], size[1], 6), getPolygon(size[0], size[1], 6), 0.667],
         7:  [getPolygon(size[0], size[1], 7), getPolygon(size[0], size[1], 7), 0.692],
@@ -281,7 +283,7 @@
 
       setVertices = function (newVertices, cb = () => { }) {
         animationID = Math.random().toString();
-        vertices = clamp(newVertices, 3, 10);
+        vertices = newVertices;
         currentColor = colorsGenerator.next().value;
 
         if (lastPoint === undefined) {
@@ -431,7 +433,15 @@
       mask: no-repeat center url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2014.92820323027551%2C11.999999999999998%201.0717967697244921%2C12.000000000000004'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
     }
 
-    label[for="vertices-4"]::after {
+    label[for="vertices-40"]::after {
+      mask: no-repeat center url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2016%2C8%208%2C16%200%2C8.000000000000002'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
+    }
+
+    label[for="vertices-41"]::after {
+      mask: no-repeat center url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2016%2C8%208%2C16%200%2C8.000000000000002'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
+    }
+
+    label[for="vertices-42"]::after {
       mask: no-repeat center url("data:image/svg+xml,%3Csvg%20width%3D'16'%20height%3D'16'%20viewBox%3D'0%200%2016%2016'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpolygon%20points%3D'8%2C0%2016%2C8%208%2C16%200%2C8.000000000000002'%20fill%3D'none'%20stroke%3D'black'%20%2F%3E%3C%2Fsvg%3E");
     }
 
@@ -463,7 +473,11 @@
   <form id="vertices">
     <input type="radio" id="vertices-3" name="vertices" value="3" /><label for="vertices-3"
       title="Треугольник">Треугольник</label>
-    <input type="radio" id="vertices-4" name="vertices" value="4" /><label for="vertices-4"
+    <input type="radio" id="vertices-40" name="vertices" value="40" /><label for="vertices-40"
+      title="Квадрат">Квадрат</label>
+    <input type="radio" id="vertices-41" name="vertices" value="41" /><label for="vertices-41"
+      title="Квадрат">Квадрат</label>
+    <input type="radio" id="vertices-42" name="vertices" value="42" /><label for="vertices-42"
       title="Квадрат">Квадрат</label>
     <input type="radio" id="vertices-5" name="vertices" value="5" /><label for="vertices-5"
       title="Пятиугольник">Пятиугольник</label>
