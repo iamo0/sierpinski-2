@@ -304,8 +304,9 @@
       const imageData = ctx.createImageData(size[0], size[1]);
       const pixels = imageData.data;
 
-      startFn = function (cb = () => { }) {
+      startFn = function (onAnimationStart = () => { }, onCorrectRatio = () => { }) {
         let initialParams = [];
+        let isCorrectRatioReached = false;
 
         setVertices(getRandom(3, 10), function (...params) {
           initialParams = params;
@@ -319,6 +320,11 @@
 
           const now = Date.now();
           const isRatioCorrect = now - start > timeToCorrectRatio;
+
+          if (isRatioCorrect) {
+            onCorrectRatio();
+            isCorrectRatioReached = true;
+          }
 
           if (isRatioCorrect && maxRenderedPoints !== maxPointsOnCorrectRatio) {
             maxRenderedPoints = maxPointsOnCorrectRatio;
@@ -381,8 +387,8 @@
           lastPoint = newPoint;
         }, 60);
 
-        if (typeof cb === "function") {
-          cb(...initialParams);
+        if (typeof onAnimationStart === "function") {
+          onAnimationStart(...initialParams);
         }
       }
     }
@@ -397,6 +403,14 @@
       flex-wrap: nowrap;
       gap: 0.5em 0;
       justify-content: center;
+      opacity: 0;
+      transform: translateY(100%);
+      transition: opacity, transform 1500ms ease-out;
+    }
+
+    #vertices.shown {
+      opacity: 1;
+      transform: translateY(0);
     }
 
     #vertices input[type=radio] {
@@ -503,11 +517,16 @@
         });
       }
 
-      startFn(function (vertices, color) {
-        const field = document.getElementById(`vertices-${vertices}`);
-        field.checked = true;
-        form.style.color = `rgb(${color.join(", ")})`;
-      });
+      startFn(
+        function onAnimationStart(vertices, color) {
+          const field = document.getElementById(`vertices-${vertices}`);
+          field.checked = true;
+          form.style.color = `rgb(${color.join(", ")})`;
+        },
+        function onCorrectRatio() {
+          form.classList.add("shown");
+        }
+      );
     }
   </script>
 
