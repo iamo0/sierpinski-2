@@ -235,7 +235,7 @@
           cssColorToRGBA(getComputedStyle(document.documentElement).getPropertyValue('--palette-4').trim()),
         ];
 
-        let i = -1;
+        let i = getRandom(0, colors.length - 1);
         while (true) {
           i = i + 1 >= colors.length ? 0 : i + 1;
           yield colors[i].slice(0, 3);
